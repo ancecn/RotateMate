@@ -15,7 +15,7 @@
 #   ./rotatemate.sh json            JSON 输出，便于被其他脚本消费
 #   ./rotatemate.sh prefs           打开设置窗口
 #
-# 可以指定目标屏：./rotatemate.sh toggle internal / toggle 3 / toggle "LG Ultra HD"
+# 可以指定目标屏：./rotatemate.sh toggle internal / toggle 3 / toggle "External 4K"
 
 set -uo pipefail
 

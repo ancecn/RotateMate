@@ -51,7 +51,7 @@ RotateMate 把它压缩成一个 **⌃⌥⌘R**。
 
 ## 实测数据
 
-在 M4 MacBook Air + LG Ultra HD 4K 显示器、macOS 27.2.1 上测得：
+在 M4 MacBook Air + 4K 外接显示器（3840×2160）、macOS 27.2.1 上测得：
 
 | 操作 | 结果 |
 | --- | --- |
@@ -95,7 +95,7 @@ cd RotateMate
 ### 菜单栏
 
 ```
-LG Ultra HD · 横向 0°
+外接 4K · 横向 0°
 ────────────────────────
 横向　0°   ✓
 竖屏（左转）　90°
@@ -147,7 +147,7 @@ RotateMate prefs                  # 打开设置窗口
 ```console
 $ RotateMate status
 Built-in Retina Display [主屏] | 横向 0° | 1470×956 @60Hz (2.0x) | 位置(0,0) | id=1
-LG Ultra HD | 横向 0° | 1920×1080 @60Hz (2.0x) | 位置(-1920,0) | id=3
+外接 4K | 横向 0° | 1920×1080 @60Hz (2.0x) | 位置(-1920,0) | id=3
 轮转角度：0/90　热键：⌃⌥⌘R
 防休眠：关　开机自启：开
 ```
@@ -155,7 +155,7 @@ LG Ultra HD | 横向 0° | 1920×1080 @60Hz (2.0x) | 位置(-1920,0) | id=3
 目标可以写 `external`（默认）、`internal`、显示器 id，或名称片段：
 
 ```bash
-RotateMate toggle "LG Ultra HD"
+RotateMate toggle "外接 4K"
 RotateMate set 180 3
 ```
 

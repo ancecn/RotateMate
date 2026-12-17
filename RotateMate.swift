@@ -125,7 +125,12 @@ func onlineDisplayIDs() -> [CGDirectDisplayID] {
     return Array(ids.prefix(Int(count)))
 }
 
+/// 生成文档截图时用：把真实显示器型号换成中性名字，
+/// 避免把开发者的设备信息写进公开仓库（RM_DEMO_DISPLAY_NAME="External 4K"）
+let demoDisplayName = ProcessInfo.processInfo.environment["RM_DEMO_DISPLAY_NAME"]
+
 func screenName(for id: CGDirectDisplayID) -> String? {
+    if let demoDisplayName, CGDisplayIsBuiltin(id) == 0 { return demoDisplayName }
     for screen in NSScreen.screens {
         if let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
            number.uint32Value == id {

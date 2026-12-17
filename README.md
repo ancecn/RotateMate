@@ -51,7 +51,7 @@ external display all day long. This turns that into **⌃⌥⌘R**.
 
 ## Performance
 
-Measured on an M4 MacBook Air with an LG Ultra HD 4K display, macOS 27.2.1:
+Measured on an M4 MacBook Air with a 4K external display (3840×2160), macOS 27.2.1:
 
 | Action | Result |
 | --- | --- |
@@ -96,7 +96,7 @@ Requires Xcode Command Line Tools (`xcode-select --install`). See [Development](
 ### Menu bar
 
 ```
-LG Ultra HD · Landscape 0°
+External 4K · Landscape 0°
 ────────────────────────
 Landscape         0°   ✓
 Portrait left     90°
@@ -151,7 +151,7 @@ RotateMate prefs                  # open the settings window
 ```console
 $ RotateMate status
 Built-in Retina Display [main] | Landscape 0° | 1470×956 @60Hz (2.0x) | position(0,0) | id=1
-LG Ultra HD | Landscape 0° | 1920×1080 @60Hz (2.0x) | position(-1920,0) | id=3
+External 4K | Landscape 0° | 1920×1080 @60Hz (2.0x) | position(-1920,0) | id=3
 Cycle: 0/90  Shortcut: ⌃⌥⌘R
 Sleep guard: off  Login item: on
 ```
@@ -159,7 +159,7 @@ Sleep guard: off  Login item: on
 Target selection accepts `external` (default), `internal`, a display id, or a fragment of the display name:
 
 ```bash
-RotateMate toggle "LG Ultra HD"
+RotateMate toggle "External 4K"
 RotateMate set 180 3
 ```
 
