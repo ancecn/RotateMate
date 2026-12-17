@@ -1,0 +1,35 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: swiftc --version && xcodebuild -version || true
+
+      - name: Build app bundle
+        run: ./build.sh
+
+      - name: Verify binary
+        run: |
+          echo "architectures: $(lipo -archs RotateMate.app/Contents/MacOS/RotateMate)"
+          ./RotateMate.app/Contents/MacOS/RotateMate --version
+          test -f RotateMate.app/Contents/Resources/AppIcon.icns
+
+      - name: Self test (best effort)
+        run: ./RotateMate.app/Contents/MacOS/RotateMate selftest || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RotateMate-app
+          path: RotateMate.app
+          if-no-files-found: error

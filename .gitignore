@@ -1,0 +1,14 @@
+# 构建产物
+build/
+dist/
+*.app
+*.dSYM/
+
+# macOS
+.DS_Store
+._*
+
+# Xcode（如果有人用 Xcode 打开）
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
