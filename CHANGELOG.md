@@ -2,9 +2,11 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/)。
 
-## [Unreleased]
+## [1.2.0] - 2026-12-27
 
 ### 新增
+- README 新增「关于 AI 编程 / AI-assisted development」声明：实现由豆包（Doubao）编写，
+  需求、取舍、真机验证与维护由 ancecn 负责
 - 防休眠开启时，菜单栏图标叠加咖啡杯角标（caffeinate 隐喻），关闭即恢复纯旋转箭头；
   悬停提示同步显示"防休眠中"
 - 命令行与菜单栏两个进程通过分布式通知同步防休眠状态：`sleep on/off` 立即反映到图标与设置窗口
@@ -64,5 +66,6 @@
 - Apple Silicon 内置屏会被直接拒绝旋转，避免系统进入需要重启的状态
 - 热键被其他应用占用时给出提示，而不是静默失效
 
+[1.2.0]: https://github.com/ancecn/RotateMate/releases/tag/v1.2.0
 [1.1.0]: https://github.com/ancecn/RotateMate/releases/tag/v1.1.0
 [1.0.0]: https://github.com/ancecn/RotateMate/releases/tag/v1.0.0

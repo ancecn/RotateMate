@@ -78,7 +78,7 @@ These are numbers from one machine, not a guarantee.
 
 **Download a release**
 
-Grab `RotateMate-1.1.0.zip` from [Releases](../../releases), unzip, drag `RotateMate.app` into
+Grab `RotateMate-1.2.0.zip` from [Releases](../../releases), unzip, drag `RotateMate.app` into
 `/Applications`. The app is ad-hoc signed, so on first launch use right-click → **Open**.
 
 **Build from source**
@@ -113,7 +113,7 @@ Resolution                ▸
 Layout                    ▸
 ────────────────────────
 Settings…                   ⌘,
-About RotateMate 1.1.0
+About RotateMate 1.2.0
 Quit                        ⌘Q
 ```
 
@@ -249,6 +249,19 @@ RotateMate.app/Contents/MacOS/RotateMate render-ui ui.png  # draw the settings w
 RotateMate.app/Contents/MacOS/RotateMate menu-dump --click 8  # replay "click item 9" without a mouse
 RotateMate.app/Contents/MacOS/RotateMate render-icon icon.png  # render both icon states on light/dark bars
 ```
+
+## AI-assisted development
+
+This project was built with AI programming, disclosed here with thanks.
+
+The Swift source, build scripts, icon-drawing code and all documentation were written by **Doubao**,
+ByteDance's AI assistant. Requirements, design decisions, on-hardware verification and maintenance are by
+[@ancecn](https://github.com/ancecn). Every feature was tested on a physical Mac before release — including
+the bugs only real hardware exposes (a sleeping display rejecting every configuration, macOS silently
+substituting scaled modes).
+
+A full human–AI collaboration: the human judges and accepts, the AI implements and verifies. If you are
+considering your first open-source project, let this repo show that the barrier is lower than it looks.
 
 ## Acknowledgements
 

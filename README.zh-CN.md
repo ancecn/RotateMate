@@ -77,7 +77,7 @@ RotateMate 把它压缩成一个 **⌃⌥⌘R**。
 
 **下载发布包**
 
-从 [Releases](../../releases) 下载 `RotateMate-1.1.0.zip`，解压后把 `RotateMate.app` 拖进 `/Applications`。
+从 [Releases](../../releases) 下载 `RotateMate-1.2.0.zip`，解压后把 `RotateMate.app` 拖进 `/Applications`。
 应用是 ad-hoc 签名，首次启动需要右键 → 打开。
 
 **从源码构建**
@@ -112,7 +112,7 @@ cd RotateMate
 布局                      ▸
 ────────────────────────
 设置…                       ⌘,
-关于 RotateMate 1.1.0
+关于 RotateMate 1.2.0
 退出                        ⌘Q
 ```
 
@@ -231,6 +231,18 @@ RotateMate.app/Contents/MacOS/RotateMate render-ui ui.png  # 把设置窗口离�
 RotateMate.app/Contents/MacOS/RotateMate menu-dump --click 8  # 复现"点菜单第 9 项"的行为
 RotateMate.app/Contents/MacOS/RotateMate render-icon icon.png  # 渲染图标两种状态（浅/深色背景）
 ```
+
+## 关于 AI 编程
+
+本项目基于 AI 编程完成，特此说明并致谢。
+
+Swift 源码、构建脚本、图标绘制代码与全部文档，由字节跳动的 AI 助手**豆包（Doubao）**编写；
+需求提出、方案取舍、真机逐项验证与项目维护由 [@ancecn](https://github.com/ancecn) 负责。
+从第一行旋转代码到防休眠角标，每个功能发布前都在真实 Mac 上实测通过——包括那些只有真机才能暴露的问题
+（睡眠中的显示器拒绝一切配置、缩放模式被系统悄悄替换）。
+
+这是一次人机协作的完整实践：人负责判断与验收，AI 负责实现与求证。如果你也打算做自己的第一个开源项目，
+希望这个仓库能说明——门槛比想象中低。
 
 ## 致谢
 
