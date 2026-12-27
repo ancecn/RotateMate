@@ -5,8 +5,8 @@
 <h1 align="center">RotateMate</h1>
 
 <p align="center">
-  A menu bar utility for the display chores macOS buries three levels deep:<br>
-  rotate, switch resolution, pick the main screen, mirror, save an arrangement, keep the Mac awake.
+  A macOS menu bar utility for display management:<br>
+  rotation, resolution and refresh rate, main display, mirroring, layout presets, sleep prevention.
 </p>
 
 <p align="center">
@@ -26,60 +26,62 @@
   <img src="assets/settings.png" width="460" alt="RotateMate settings window">
 </p>
 
-## Why this exists
+## Overview
 
-macOS has no command-line interface for rotating a display, and no way to save a multi-monitor arrangement
-at all. The only route is **System Settings → Displays**, three clicks deep, and it interrupts whatever you
-were reading.
+macOS provides no command-line or scripting interface for display rotation, and no mechanism for saving a
+multi-display arrangement. These operations are only available through the multi-level
+**System Settings → Displays** interface, which is cumbersome in workflows that require frequent switching,
+such as reading or coding in portrait orientation, or presenting a screen to others.
 
-Vertical monitors, coding in portrait, showing a document to someone across the desk — people flip their
-external display all day long. This turns that into **⌃⌥⌘R**.
+RotateMate consolidates these operations into three entry points — menu bar, global hotkey and command line —
+with **⌃⌥⌘R** as the default hotkey.
 
 ## Features
 
-- **One keystroke** — global hotkey cycles through the angles *you* picked, e.g. only 0° and 90°
-- **Settings window** — target display, rotation cycle, hotkey recorder, launch at login, sleep guard
-- **Resolution & refresh rate** — every mode the display supports, HiDPI variants labelled with their real scale
-- **Main display switch** — move the menu bar and Dock without dragging that tiny white bar
-- **Mirror / extend** — one click for meeting-room projection
-- **Nothing moves when you rescale** — a resolution change keeps the display on the same side of the main screen
-- **Layout presets** — save the whole arrangement, restore it after re-plugging a dock
-- **Sleep guard** — block system sleep during long exports, optionally keep the screen lit; a coffee-cup badge appears on the menu bar icon while it is on
-- **Zero dependencies** — pure Swift against system frameworks, no Homebrew, no helper daemon
-- **Bilingual UI** — Chinese on Chinese systems, English everywhere else
-- **Scriptable** — every action has a CLI counterpart with JSON output
+- **Angle cycling** — the global hotkey cycles through user-selected angles only; unselected angles are never applied (e.g. selecting 0° and 90° restricts switching to landscape and portrait)
+- **Settings window** — centralized control of target display, cycle angles, hotkey recording, launch at login and sleep prevention
+- **Resolution and refresh rate** — lists all display modes provided by the system, including HiDPI scaled variants, labelled with their actual scale factor
+- **Main display switching** — moves the menu bar and Dock to a specified display
+- **Mirror / extend** — toggles the mirroring relationship between the external display and the main display
+- **Position preservation** — a resolution change keeps the display in its existing position relative to the main display
+- **Layout presets** — save and restore the rotation and arrangement of multiple displays
+- **Sleep prevention** — inhibits system sleep, optionally keeping the display awake; a coffee-cup badge is shown on the menu bar icon while active
+- **No third-party dependencies** — implemented in Swift against system frameworks only, with no additional runtime components
+- **Bilingual interface** — follows the system language (Chinese / English)
+- **Scripting support** — every feature has a command-line entry point; status queries support JSON output
 
-## Performance
+## Performance Reference
 
-Measured on an M4 MacBook Air with a 4K external display (3840×2160), macOS 27.2.1:
+Test environment: M4 MacBook Air, 4K external display (3840×2160), macOS 27.2.1.
 
-| Action | Result |
+| Operation | Measured result |
 | --- | --- |
-| One rotation | 0.34 – 0.43 s |
+| Single rotation | 0.34 – 0.43 s |
 | Restore a two-display layout | 0.31 s |
 | Switch main display | 0.9 – 1.35 s |
-| Mirror / unmirror | ~0.5 s |
-| Resolution change | immediate |
-| Resolution & HiDPI after rotation | preserved (1920×1080 @ 60 Hz, 2× scaling) |
-| Rapid consecutive rotations | 6 toggles back to back, no failures |
-| Idle CPU | 0.00% over 20 s of sampling |
-| Resident memory | about 75 MB, 3 threads |
+| Mirror on / off | ~0.5 s |
+| Resolution change | no perceptible delay observed |
+| Resolution and scaling after rotation | preserved (1920×1080 @ 60 Hz, 2× scaling) |
+| Consecutive rotations | 6 in sequence, no failures |
+| Idle CPU usage | 0.00% over 20 s of continuous sampling |
+| Resident memory | approximately 75 MB (3 threads) |
 
-These are numbers from one machine, not a guarantee.
+These measurements come from a single environment and are provided for reference only; they do not constitute
+a performance guarantee for other hardware combinations.
 
 ## Requirements
 
 - macOS 13 Ventura or later (developed and tested on macOS 27.2)
-- Apple Silicon or Intel Mac — CI release builds are universal; a local build covers whatever your
-  toolchain supports
-- One external display that supports rotation — most do; a laptop's built-in panel does not on Apple Silicon
+- Apple Silicon or Intel Mac; CI release builds are universal binaries, local builds include the architectures supported by the current toolchain
+- Rotation requires an external display that supports the feature; built-in displays of Apple Silicon laptops are not supported by the system
 
-## Install
+## Installation
 
 **Download a release**
 
-Grab `RotateMate-1.2.0.zip` from [Releases](../../releases), unzip, drag `RotateMate.app` into
-`/Applications`. The app is ad-hoc signed, so on first launch use right-click → **Open**.
+Download `RotateMate-1.2.0.zip` from [Releases](../../releases), extract it, and move `RotateMate.app` into
+`/Applications`. The application is ad-hoc signed and not notarized; on first launch, use the right-click
+menu and select **Open**.
 
 **Build from source**
 
@@ -89,7 +91,7 @@ cd RotateMate
 ./build.sh --install
 ```
 
-Requires Xcode Command Line Tools (`xcode-select --install`). See [Development](#development).
+Xcode Command Line Tools are required (`xcode-select --install`). See [Development](#development).
 
 ## Usage
 
@@ -117,40 +119,42 @@ About RotateMate 1.2.0
 Quit                        ⌘Q
 ```
 
-### Settings
+### Settings window
 
-The window has three groups. **Rotation** picks the target display, which angles take part in the cycle,
-and the global shortcut (click the button, press the new combination, Esc cancels). **Startup & power**
-controls launch at login and the sleep guard. **Displays** exposes resolution, main display, mirroring and
-layout presets.
+The settings window contains three groups:
 
-The cycle angles matter: with only `0°` and `90°` checked, the hotkey flips between landscape and portrait
-and never lands on upside-down by accident.
+- **Rotation** — target display selection, cycle angle checkboxes, and global hotkey recording (click the button, press the new key combination; Esc cancels)
+- **Startup & power** — launch at login, prevent system sleep, keep the display awake
+- **Displays** — resolution, main display, mirroring, layout presets
 
-While the sleep guard is on, a small coffee cup (the caffeinate metaphor) sits next to the rotation arrow in
-the menu bar. `sleep on/off` from the command line updates the icon live — the two processes stay in sync
-through a distributed notification.
+Regarding cycle angles: the hotkey cycles only through the checked angles. With only 0° and 90° checked,
+switching is restricted to landscape and portrait and never enters the upside-down state.
 
-<p align="center"><img src="assets/icon-states.png" width="420" alt="Sleep guard badge, both states"></p>
+Regarding the sleep indicator: while sleep prevention is active, a coffee-cup badge (matching the semantics
+of the system's `caffeinate`) is shown next to the rotation arrow in the menu bar icon. The badge reflects
+whether the `caffeinate` process is actually running. Command-line `sleep on/off` and the menu bar process
+synchronize through a distributed notification, so the icon updates in real time.
+
+<p align="center"><img src="assets/icon-states.png" width="420" alt="Sleep prevention badge, both states"></p>
 
 ### Command line
 
 ```bash
-RotateMate toggle                 # next angle in your cycle (external display by default)
-RotateMate set 90                 # 0 / 90 / 180 / 270
+RotateMate toggle                 # cycle to the next selected angle (external display by default)
+RotateMate set 90                 # set a specific angle (0 / 90 / 180 / 270)
 RotateMate next                   # rotate 90° clockwise
-RotateMate angles 0,180           # rebuild the cycle
-RotateMate status                 # every display: orientation, resolution, position
-RotateMate json                   # machine-readable, for scripts and bars
-RotateMate mode list              # supported resolutions and refresh rates
-RotateMate mode 2560x1440@60      # switch, HiDPI variant preferred when rate is omitted
-RotateMate main external          # move the menu bar to the external display
-RotateMate mirror on              # mirror onto the main display
-RotateMate layout save            # then later: layout restore
-RotateMate hotkey ctrl+opt+cmd+r  # change the global shortcut from a script
-RotateMate sleep on               # block system sleep during a long job
-RotateMate sleep off              # give the sleep policy back
-RotateMate login on               # launch at login
+RotateMate angles 0,180           # set the angles participating in the cycle
+RotateMate status                 # print orientation, resolution and position of each display
+RotateMate json                   # print status as JSON for scripting
+RotateMate mode list              # list supported resolutions and refresh rates
+RotateMate mode 2560x1440@60      # switch resolution and refresh rate
+RotateMate main external          # make the external display the main display
+RotateMate mirror on              # enable mirroring
+RotateMate layout save            # save the current layout (restore with layout restore)
+RotateMate hotkey ctrl+opt+cmd+r  # set the global hotkey
+RotateMate sleep on               # prevent system sleep
+RotateMate sleep off              # restore the system sleep policy
+RotateMate login on               # enable launch at login
 RotateMate prefs                  # open the settings window
 ```
 
@@ -162,76 +166,78 @@ Cycle: 0/90  Shortcut: ⌃⌥⌘R
 Sleep guard: off  Login item: on
 ```
 
-Target selection accepts `external` (default), `internal`, a display id, or a fragment of the display name:
+The target display argument accepts `external` (default), `internal`, a display ID, or a fragment of the
+display name:
 
 ```bash
 RotateMate toggle "External 4K"
 RotateMate set 180 3
 ```
 
-`--allow-internal` unlocks rotating the built-in display for Intel MacBooks, where macOS does support it.
+`--allow-internal` lifts the built-in display restriction; it is only applicable to Intel MacBooks where the
+system supports built-in rotation.
 
-## How it works
+## Implementation
 
-macOS exposes reading rotation (`CGDisplayRotation`) but not setting it. RotateMate combines two layers:
+macOS exposes an interface for reading the rotation angle (`CGDisplayRotation`) but no public interface for
+setting it. This implementation combines two layers:
 
-1. **CoreGraphics (public)** — enumerate displays, list modes, compute the target origin so the display
-   keeps its left/right relationship with the main screen, and commit the change through
-   `CGBeginDisplayConfiguration` / `CGCompleteDisplayConfiguration`.
-2. **SkyLight (private)** — `SLSSetDisplayRotation(displayID, degrees)` sets the actual orientation.
+1. **CoreGraphics (public)** — enumerate displays and display modes, compute the target origin (preserving the
+   relative position to the main display), and commit changes through the
+   `CGBeginDisplayConfiguration` / `CGCompleteDisplayConfiguration` transaction.
+2. **SkyLight (private symbol)** — `SLSSetDisplayRotation(displayID, degrees)` sets the rotation angle.
 
-Both calls happen inside the *same* display configuration transaction, so the display flips once instead of
-flashing through an intermediate state, and the transaction only commits if the whole configuration is valid.
-Layout restore uses the same trick: every rotation and origin goes into one transaction.
+Both calls occur within the *same* display configuration transaction, avoiding intermediate states; the
+transaction commits only when the complete configuration is valid. Layout restoration uses the same
+mechanism: all rotation and origin changes are committed in a single transaction.
 
 Resolution, main-display and mirroring features use only public CoreGraphics calls
 (`CGConfigureDisplayWithDisplayMode`, `CGConfigureDisplayOrigin`, `CGConfigureDisplayMirrorOfDisplay`).
 
-A resolution change goes through three extra steps, all of them learned the hard way on real hardware:
-the new origin is committed in the *same* transaction (otherwise macOS drops the display on the right of the
-main screen), the resulting mode is read back and compared against the request (macOS silently swaps in a
-lower-density mode with the same point size when a scaled mode is too large for the link), and every failed
-path calls `CGCancelDisplayConfiguration` — a transaction left open makes every later display request fail
-with code 1014 until the display sleeps or is re-plugged. A sleeping display enumerates no modes and rejects
-every configuration, so the app wakes it first.
+Resolution switching includes three additional safeguards, each derived from issues observed on real hardware:
 
-The sleep guard does not invent its own power assertion: it runs the system's `/usr/bin/caffeinate`, tied to
-the app's lifetime in menu bar mode and tracked by PID in CLI mode, so nothing is left behind after a reboot.
+- The new origin is committed in the same transaction as the display mode; otherwise the system rearranges the display to the right of the main display.
+- After committing, the actual mode is read back and compared field by field. When a scaled mode exceeds the link's capacity, the system may substitute a lower-density mode with the same logical size; on detecting a substitution, the application rolls back to the previous mode and reports an error.
+- Every failure path explicitly calls `CGCancelDisplayConfiguration`. An uncancelled transaction causes subsequent display configuration requests to fail with error code 1014 until the display sleeps or is reconnected.
 
-The tradeoff is honest: one private symbol. It has been present for many macOS releases, but Apple can rename
-it. If that happens the app reports *"This macOS version doesn't expose the rotation API"* instead of failing
-silently, and the project can adapt in one line.
+In addition, a sleeping display returns no mode list and rejects configuration requests, so the relevant
+operations wake the display first.
 
-### Why not an existing tool?
+Sleep prevention reuses the system's `/usr/bin/caffeinate` rather than implementing a custom power assertion:
+in menu bar mode its lifetime is bound to the main process and it is released automatically when the
+application exits; in command-line mode it is tracked via a PID file, survives terminal closure, and leaves
+no residue after a reboot.
 
-`displayplacer` was the starting point during development. On macOS 27 it emitted corrupted arguments
-(`degree:574235237`, `res:1819242530x578380649`) and returned a failure status while the screen *did* rotate —
-the exit code could not be trusted, and each call stalled for 10 seconds.
+**Risk note**: this implementation depends on one private symbol. The symbol has been present across multiple
+macOS releases, but Apple may change it in a future version. If that occurs, the application reports an
+explicit error ("This macOS version doesn't expose the rotation API") rather than failing silently; adapting
+requires approximately a single symbol-name replacement.
 
-AppleScript UI scripting is the other alternative: it needs Accessibility permission, takes seconds per
-rotation, and breaks whenever System Settings is redesigned.
+### Comparison with existing approaches
+
+`displayplacer` was evaluated early in development. On macOS 27 it produced corrupted output parameters
+(`degree:574235237`, `res:1819242530x578380649`), returned a failure status even when the rotation had taken
+effect, and added roughly 10 seconds of delay per invocation; its exit codes were unreliable.
+
+The AppleScript UI-scripting approach requires Accessibility permission, takes several seconds per operation,
+and is prone to breaking when the System Settings interface is redesigned.
 
 ## Limitations
 
-1. **Built-in displays can't be rotated on Apple Silicon.** macOS does not support it; forcing it can leave
-   the panel in a state that needs a reboot. RotateMate refuses instead of trying.
-2. **One private symbol** is used — see above.
-3. **Layout presets store rotation and position, not resolution.** A preset restores where and how each display
-   is arranged; resolution is a per-display setting you can change from the same window.
-4. **Scaled modes above the panel's pixel count can be refused.** 3360×1890 on a 4K panel needs a 6720-pixel
-   buffer; on some links macOS rejects it. RotateMate then reports the failure and keeps the previous mode
-   instead of leaving a half-applied state.
-5. **Not notarized.** Builds are ad-hoc signed, so Gatekeeper asks for a right-click Open the first time.
-6. **Hotplug** — if a display comes back with a new id, the preset falls back to matching by name; if both
-   change, pick the target again from the menu.
+1. **Built-in displays cannot be rotated on Apple Silicon.** The system does not support this; forcing the operation may leave the panel in a state requiring a reboot. The application rejects such requests outright.
+2. **Dependence on one private symbol.** See the risk note under Implementation.
+3. **Layout presets record rotation and position only, not resolution.** Resolution is adjusted separately in the settings window.
+4. **Scaled modes exceeding the panel's physical pixel count may be rejected by the system.** For example, 3360×1890 on a 4K panel requires a 6720-pixel-wide buffer, which some link bandwidths cannot carry; the application then reports an explicit error and keeps the previous mode.
+5. **Not notarized.** Builds are ad-hoc signed; the first launch requires right-click → Open.
+6. **Hotplug.** A reconnected display may receive a new ID; layout presets fall back to name matching. If both change, reselect the target display in the menu.
 
 ## Development
 
 ```
-RotateMate.swift         all the source: CLI, settings window and menu bar share one binary
-tools/make_icon.swift    draws the app icon from code, no binary assets to design by hand
-build.sh                 universal build, icon generation, packaging
-rotatemate.sh            thin wrapper for scripting
+RotateMate.swift         all source code (CLI, settings window and menu bar share one binary)
+tools/make_icon.swift    application icon drawing code (no hand-designed binary assets)
+build.sh                 universal build, icon generation and packaging
+rotatemate.sh            command-line wrapper script
 ```
 
 ```bash
@@ -241,13 +247,13 @@ rotatemate.sh            thin wrapper for scripting
 swift tools/make_icon.swift preview   # render four icon candidates to /tmp for comparison
 ```
 
-Debug helpers (no screen recording permission needed):
+Debug helpers (none require screen recording permission):
 
 ```bash
-RotateMate.app/Contents/MacOS/RotateMate selftest          # status item, menu, hotkey, settings window
-RotateMate.app/Contents/MacOS/RotateMate render-ui ui.png  # draw the settings window offscreen
-RotateMate.app/Contents/MacOS/RotateMate menu-dump --click 8  # replay "click item 9" without a mouse
-RotateMate.app/Contents/MacOS/RotateMate render-icon icon.png  # render both icon states on light/dark bars
+RotateMate.app/Contents/MacOS/RotateMate selftest          # check status item, menu, hotkey and settings window
+RotateMate.app/Contents/MacOS/RotateMate render-ui ui.png  # render the settings window offscreen
+RotateMate.app/Contents/MacOS/RotateMate menu-dump --click 8  # simulate clicking resolution submenu item 9
+RotateMate.app/Contents/MacOS/RotateMate render-icon icon.png  # render both menu bar icon states (light/dark background)
 ```
 
 ## AI-assisted development
@@ -265,14 +271,15 @@ considering your first open-source project, let this repo show that the barrier 
 
 ## Acknowledgements
 
-If you borrow an implementation idea from this project — the SkyLight rotation call, the origin maths, the
-mode verification loop — a mention in your README is appreciated. Asking for it is all this project does:
-the MIT license covers code, not ideas.
+If you reference this project's implementation ideas (the SkyLight rotation call, origin computation, or the
+mode verification procedure), a mention in your project documentation is appreciated. This is a request at
+the level of community convention, not a license condition: the MIT license governs copying and distribution
+of code, not the referencing of ideas.
 
-It also stands on the shoulders of other people's debugging: `displayplacer` and the `SLSSetDisplayRotation`
-discussions in the community mapped this territory first.
+This project also benefits from prior community work: `displayplacer` and the community discussions
+surrounding `SLSSetDisplayRotation` provided valuable reference points.
 
 ## License
 
-[MIT](LICENSE), Copyright (c) 2026 ancecn. Use it, fork it, ship it — keep the copyright notice and the
-license text, that is the whole requirement.
+[MIT](LICENSE), Copyright (c) 2026 ancecn. Use, modification and distribution (including commercial use) are
+permitted, provided the copyright notice and license text are retained.
