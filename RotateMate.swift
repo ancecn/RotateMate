@@ -804,8 +804,59 @@ func carbonModifiers(from flags: NSEvent.ModifierFlags) -> Int {
 ///
 /// 菜单栏模式下让 caffeinate 盯着主进程（`-w`），App 退出即自动解除；
 /// 命令行走另一条路：脱离进程记录 PID，这样终端关掉也不会掉。
+// MARK: - 菜单栏图标
+
+/// 旋转箭头 + 防休眠角标。角标用咖啡杯——系统 caffeinate 的隐喻，
+/// Caffeine/Amphetamine 一类工具也用它，用户不用学。整张图保持 template，
+/// 由系统负责深浅色与菜单栏染色。
+func statusBarImage(sleepGuardActive: Bool) -> NSImage? {
+    let baseConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+    var base: NSImage?
+    for name in ["rotate.right", "arrow.triangle.2.circlepath"] {
+        if let image = NSImage(systemSymbolName: name, accessibilityDescription: appName) {
+            base = image.withSymbolConfiguration(baseConfig) ?? image
+            break
+        }
+    }
+    guard let base else { return nil }
+    base.isTemplate = true
+    guard sleepGuardActive else { return base }
+
+    let badgeConfig = NSImage.SymbolConfiguration(pointSize: 8, weight: .semibold)
+    let badge = NSImage(systemSymbolName: "cup.and.saucer.fill", accessibilityDescription: nil)?
+        .withSymbolConfiguration(badgeConfig)
+
+    let gap: CGFloat = 1.5
+    let badgeSize = badge?.size ?? NSSize(width: 6, height: 6)
+    let width = base.size.width + gap + badgeSize.width
+    let height = max(base.size.height, badgeSize.height + 2)
+
+    let composed = NSImage(size: NSSize(width: width, height: height))
+    composed.lockFocus()
+    base.draw(in: NSRect(x: 0, y: (height - base.size.height) / 2 + 1,
+                         width: base.size.width, height: base.size.height))
+    if let badge {
+        badge.draw(in: NSRect(x: width - badgeSize.width, y: 0,
+                              width: badgeSize.width, height: badgeSize.height))
+    } else {
+        // 系统没有这个符号时退化为实心圆点，至少状态可见
+        NSBezierPath(ovalIn: NSRect(x: width - 6, y: 0, width: 5, height: 5)).fill()
+    }
+    composed.unlockFocus()
+    composed.isTemplate = true
+    return composed
+}
+
 final class SleepGuard {
     static let shared = SleepGuard()
+
+    /// CLI 与菜单栏是两个进程，谁改了防休眠状态都广播一声，另一边刷新图标
+    static let stateChangedNotification = Notification.Name("\(appBundleID).sleepStateChanged")
+
+    private func broadcastStateChange() {
+        DistributedNotificationCenter.default().postNotificationName(
+            Self.stateChangedNotification, object: appBundleID, userInfo: nil, deliverImmediately: true)
+    }
 
     static var pidFile: String {
         let base = ("~/Library/Application Support/RotateMate" as NSString).expandingTildeInPath
@@ -872,18 +923,22 @@ final class SleepGuard {
             try task.run()
             process = task
             if !tiedToSelf { writePID(task.processIdentifier) }
+            broadcastStateChange()
         } catch {
             process = nil
         }
     }
 
     func stop() {
+        let hadProcess = process != nil
         process?.terminate()
         process = nil
-        if let pid = recordedPID() {
+        let pid = recordedPID()
+        if let pid {
             kill(pid, SIGTERM)
         }
         clearPID()
+        if hadProcess || pid != nil { broadcastStateChange() }
     }
 
     /// 让当前状态与设置保持一致
@@ -1841,6 +1896,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.refreshIcon()
         }
 
+        // CLI 进程开关防休眠时，这边跟着换图标、刷新设置窗口
+        DistributedNotificationCenter.default().addObserver(
+            forName: SleepGuard.stateChangedNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.refreshIcon()
+            SettingsWindowController.shared?.reload()
+        }
+
         if openSettingsOnLaunch {
             DispatchQueue.main.async { self.showSettings() }
         }
@@ -1874,20 +1937,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: 图标
 
     private func menuBarIcon() -> NSImage? {
-        for name in ["rotate.right", "arrow.triangle.2.circlepath"] {
-            if let image = NSImage(systemSymbolName: name, accessibilityDescription: appName) {
-                image.isTemplate = true
-                return image
-            }
+        if let image = statusBarImage(sleepGuardActive: SleepGuard.shared.isActive) {
+            return image
         }
         statusItem?.button?.title = "⟳"
         return nil
     }
 
     private func refreshIcon() {
+        statusItem.button?.image = menuBarIcon()
         guard let display = targetedDisplay() else { return }
         var tip = "\(display.name) · \(display.orientationText) \(display.rotation)° · \(display.modeSummary)"
-        if UserDefaults.standard.bool(forKey: DefaultsKey.preventSleep) {
+        if SleepGuard.shared.isActive {
             tip += t(" · 防休眠中", " · sleep blocked")
         }
         statusItem.button?.toolTip = tip
@@ -2260,7 +2321,7 @@ if let index = userArguments.firstIndex(of: "--lang"), index + 1 < userArguments
 // 这类以 "-" 开头且不是我们认识的命令，一律当作"没有参数"，直接进菜单栏模式。
 let knownCommands: Set<String> = [
     "toggle", "next", "set", "angles", "status", "list", "json", "login",
-    "mode", "main", "mirror", "layout", "sleep", "hotkey", "prefs", "render-ui", "menu-dump",
+    "mode", "main", "mirror", "layout", "sleep", "hotkey", "prefs", "render-ui", "menu-dump", "render-icon",
     "version", "--version", "-v", "help", "-h", "--help", "selftest"
 ]
 
@@ -2344,6 +2405,53 @@ if let first = userArguments.first, first == "menu-dump" {
         print("--- 点击后的实际状态 ---")
         _ = runCLI(["status"])
     }
+    exit(0)
+}
+
+// 开发/文档用：把菜单栏图标的两种状态渲染成对比图（浅色/深色背景各一行）
+if let first = userArguments.first, first == "render-icon" {
+    let path = userArguments.count > 1 ? userArguments[1] : "/tmp/rotatemate-icon.png"
+    let width = 640, height = 360
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+          let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else { exit(2) }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+
+    func tinted(_ image: NSImage, rect: NSRect, color: NSColor) {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        ctx.saveGState()
+        ctx.clip(to: rect, mask: cg)
+        ctx.setFillColor(color.cgColor)
+        ctx.fill(rect)
+        ctx.restoreGState()
+    }
+
+    let rows: [(NSColor, NSColor, CGFloat)] = [
+        (NSColor(white: 0.96, alpha: 1), .black, 180),   // 浅色菜单栏
+        (NSColor(white: 0.12, alpha: 1), .white, 0),     // 深色菜单栏
+    ]
+    for (background, ink, y) in rows {
+        background.setFill()
+        NSBezierPath(rect: NSRect(x: 0, y: y, width: CGFloat(width), height: 180)).fill()
+        for (active, x) in [(false, CGFloat(90)), (true, CGFloat(370))] {
+            guard let icon = statusBarImage(sleepGuardActive: active) else { continue }
+            let scale: CGFloat = 7
+            let size = NSSize(width: icon.size.width * scale, height: icon.size.height * scale)
+            let rect = NSRect(x: x, y: y + (180 - size.height) / 2, width: size.width, height: size.height)
+            tinted(icon, rect: rect, color: ink)
+            let label = active ? t("防休眠：开", "Sleep guard: ON") : t("防休眠：关", "Sleep guard: OFF")
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 15, weight: .medium), .foregroundColor: ink]
+            NSAttributedString(string: label, attributes: attrs)
+                .draw(at: NSPoint(x: x, y: y + 14))
+        }
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    guard let data = rep.representation(using: .png, properties: [:]) else { exit(3) }
+    try? data.write(to: URL(fileURLWithPath: path))
+    print("rendered icon states -> \(path)")
     exit(0)
 }
 

@@ -44,7 +44,7 @@ RotateMate 把它压缩成一个 **⌃⌥⌘R**。
 - **镜像 / 扩展**：开会投屏一键切换
 - **换分辨率不挪位置**：缩放之后显示器仍留在主屏的同一侧
 - **布局预设**：存下整套排列，插拔扩展坞之后一键还原
-- **防休眠**：跑长任务时阻止系统睡眠，可选同时保持屏幕常亮
+- **防休眠**：跑长任务时阻止系统睡眠，可选同时保持屏幕常亮；开启时菜单栏图标带咖啡杯角标，一眼可辨
 - **零依赖**：纯 Swift 调用系统框架，不需要 Homebrew，没有常驻后台进程
 - **中英双语**：中文系统显示中文，其余显示英文
 - **可脚本化**：每一项功能都有对应的命令行入口，支持 JSON 输出
@@ -122,6 +122,11 @@ cd RotateMate
 **启动与电源**组管开机自启和防休眠。**显示器**组放分辨率、主屏、镜像和布局预设。
 
 轮转角度这个设计值得说明：只勾 0° 和 90° 时，热键就在横竖屏之间来回，不会一不小心转到倒置。
+
+防休眠开启时，菜单栏的旋转箭头旁边会多出一枚咖啡杯角标（caffeinate 的隐喻）；命令行 `sleep on/off`
+也会实时反映到图标上，两个进程通过分布式通知同步。
+
+<p align="center"><img src="assets/icon-states-zh.png" width="420" alt="防休眠角标两种状态"></p>
 
 ### 命令行
 
@@ -224,6 +229,7 @@ swift tools/make_icon.swift preview   # 渲染四个图标候选到 /tmp 供对�
 RotateMate.app/Contents/MacOS/RotateMate selftest          # 状态栏、菜单、热键、设置窗口
 RotateMate.app/Contents/MacOS/RotateMate render-ui ui.png  # 把设置窗口离屏渲染成图片
 RotateMate.app/Contents/MacOS/RotateMate menu-dump --click 8  # 复现"点菜单第 9 项"的行为
+RotateMate.app/Contents/MacOS/RotateMate render-icon icon.png  # 渲染图标两种状态（浅/深色背景）
 ```
 
 ## 致谢

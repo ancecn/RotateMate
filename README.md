@@ -44,7 +44,7 @@ external display all day long. This turns that into **⌃⌥⌘R**.
 - **Mirror / extend** — one click for meeting-room projection
 - **Nothing moves when you rescale** — a resolution change keeps the display on the same side of the main screen
 - **Layout presets** — save the whole arrangement, restore it after re-plugging a dock
-- **Sleep guard** — block system sleep during long exports, optionally keep the screen lit too
+- **Sleep guard** — block system sleep during long exports, optionally keep the screen lit; a coffee-cup badge appears on the menu bar icon while it is on
 - **Zero dependencies** — pure Swift against system frameworks, no Homebrew, no helper daemon
 - **Bilingual UI** — Chinese on Chinese systems, English everywhere else
 - **Scriptable** — every action has a CLI counterpart with JSON output
@@ -126,6 +126,12 @@ layout presets.
 
 The cycle angles matter: with only `0°` and `90°` checked, the hotkey flips between landscape and portrait
 and never lands on upside-down by accident.
+
+While the sleep guard is on, a small coffee cup (the caffeinate metaphor) sits next to the rotation arrow in
+the menu bar. `sleep on/off` from the command line updates the icon live — the two processes stay in sync
+through a distributed notification.
+
+<p align="center"><img src="assets/icon-states.png" width="420" alt="Sleep guard badge, both states"></p>
 
 ### Command line
 
@@ -241,6 +247,7 @@ Debug helpers (no screen recording permission needed):
 RotateMate.app/Contents/MacOS/RotateMate selftest          # status item, menu, hotkey, settings window
 RotateMate.app/Contents/MacOS/RotateMate render-ui ui.png  # draw the settings window offscreen
 RotateMate.app/Contents/MacOS/RotateMate menu-dump --click 8  # replay "click item 9" without a mouse
+RotateMate.app/Contents/MacOS/RotateMate render-icon icon.png  # render both icon states on light/dark bars
 ```
 
 ## Acknowledgements
