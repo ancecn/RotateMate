@@ -2,6 +2,29 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/)。
 
+## [1.3.0] - 2026-12-31
+
+### 新增
+- **定时询问**：可为阻止休眠设定时长（1–1440 分钟，默认 120 分钟）。到达时长后弹出询问窗口并显示 10 秒倒计时，
+  期间不作选择则继续阻止休眠并重新计时；选择"关闭阻止休眠"才恢复系统原有的睡眠策略。未启用该选项时不产生任何询问
+- **醒来询问**：系统从睡眠中恢复且阻止休眠仍在运行时弹窗询问是否关闭，可在设置中开关
+- 询问窗口支持键盘操作：Enter 关闭阻止休眠、Esc 继续保持，倒计时实时刷新
+- 阻止休眠的开始时刻记录于 `caffeinate.started`，命令行 `sleep on` 启动的拦截与菜单栏启动的拦截共用同一套计时
+- 命令行新增 `sleep autooff <分钟|off>` 与 `sleep wake on|off`，`sleep status` 同时输出两项配置
+- 调试命令 `render-prompt`（离屏渲染询问窗口）、`prompt-test`（弹窗并自动作答，用于验证倒计时与回调）
+
+### 变更
+- 设置窗口"启动与电源"分组新增两项配置与说明文字，窗口随之自动适应高度
+
+### 修复
+- 调度时递增代号并在触发回调中比对，丢弃已过期的触发，避免关闭阻止休眠后仍弹出询问窗口
+
+### 已知限制
+- 定时询问与醒来询问依赖菜单栏程序运行；仅以命令行启动阻止休眠且菜单栏程序未运行时，不会出现询问窗口
+- 依赖 SkyLight 私有符号 `SLSSetDisplayRotation`
+- 布局预设仅记录旋转角度与位置，不记录分辨率
+- 未经公证，首次启动需通过右键菜单选择"打开"
+
 ## [1.2.0] - 2026-12-27
 
 ### 新增
@@ -66,6 +89,7 @@
 - 拒绝 Apple Silicon 内置显示器的旋转请求，避免系统进入需要重启的状态
 - 热键被其他应用占用时给出明确提示，不再静默失效
 
+[1.3.0]: https://github.com/ancecn/RotateMate/releases/tag/v1.3.0
 [1.2.0]: https://github.com/ancecn/RotateMate/releases/tag/v1.2.0
 [1.1.0]: https://github.com/ancecn/RotateMate/releases/tag/v1.1.0
 [1.0.0]: https://github.com/ancecn/RotateMate/releases/tag/v1.0.0

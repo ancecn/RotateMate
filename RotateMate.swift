@@ -67,6 +67,25 @@ enum DefaultsKey {
     static let preventSleep = "preventSleep"
     static let keepDisplayAwake = "keepDisplayAwake"
     static let savedLayout = "savedLayout"
+    /// 阻止休眠运行到指定时长后弹窗确认（Bool）
+    static let sleepAutoOffEnabled = "sleepAutoOffEnabled"
+    /// 上述时长的分钟数（Int，1…1440，默认 120）
+    static let sleepAutoOffMinutes = "sleepAutoOffMinutes"
+    /// 系统从睡眠恢复后询问是否关闭阻止休眠（Bool）
+    static let sleepWakePrompt = "sleepWakePrompt"
+}
+
+/// 定时询问的默认时长：2 小时
+let defaultAutoOffMinutes = 120
+/// 询问窗口的倒计时秒数，超时视为"继续保持"
+let sleepPromptCountdown = 10
+
+func sleepAutoOffMinutes() -> Int {
+    let defaults = UserDefaults.standard
+    guard let value = defaults.object(forKey: DefaultsKey.sleepAutoOffMinutes) as? Int else {
+        return defaultAutoOffMinutes
+    }
+    return min(max(value, 1), 1440)
 }
 
 // MARK: - 显示信息
@@ -863,6 +882,12 @@ final class SleepGuard {
         return (base as NSString).appendingPathComponent("caffeinate.pid")
     }
 
+    /// 记录本次阻止休眠的开始时刻，供定时询问计算截止时间（两个进程共用）
+    static var startStampFile: String {
+        let base = ("~/Library/Application Support/RotateMate" as NSString).expandingTildeInPath
+        return (base as NSString).appendingPathComponent("caffeinate.started")
+    }
+
     private var process: Process?
 
     private func recordedPID() -> Int32? {
@@ -901,6 +926,30 @@ final class SleepGuard {
         try? FileManager.default.removeItem(atPath: Self.pidFile)
     }
 
+    private func writeStartStamp() {
+        try? FileManager.default.createDirectory(
+            atPath: (Self.startStampFile as NSString).deletingLastPathComponent,
+            withIntermediateDirectories: true)
+        try? String(Date().timeIntervalSince1970).write(toFile: Self.startStampFile, atomically: true, encoding: .utf8)
+    }
+
+    private func clearStartStamp() {
+        try? FileManager.default.removeItem(atPath: Self.startStampFile)
+    }
+
+    /// 本次阻止休眠的开始时刻；没有记录时返回 nil
+    var startedAt: Date? {
+        guard let text = try? String(contentsOfFile: Self.startStampFile, encoding: .utf8),
+              let value = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        return Date(timeIntervalSince1970: value)
+    }
+
+    /// 用户选择"继续保持"后重新计时，从此刻开始累计
+    func restartClock() {
+        guard isActive else { return }
+        writeStartStamp()
+    }
+
     var isActive: Bool {
         if let process, process.isRunning { return true }
         return recordedPID() != nil
@@ -923,6 +972,7 @@ final class SleepGuard {
             try task.run()
             process = task
             if !tiedToSelf { writePID(task.processIdentifier) }
+            writeStartStamp()
             broadcastStateChange()
         } catch {
             process = nil
@@ -938,6 +988,7 @@ final class SleepGuard {
             kill(pid, SIGTERM)
         }
         clearPID()
+        clearStartStamp()
         if hadProcess || pid != nil { broadcastStateChange() }
     }
 
@@ -948,6 +999,307 @@ final class SleepGuard {
         } else {
             stop()
         }
+    }
+}
+
+// MARK: - 防休眠提醒
+
+/// 调试日志：只有设置了 RM_DEBUG_LOG 才写文件，正常使用不留任何痕迹
+func rmDebugLog(_ message: String) {
+    guard let path = ProcessInfo.processInfo.environment["RM_DEBUG_LOG"] else { return }
+    let line = "[\(String(format: "%.1f", Date().timeIntervalSince1970))] \(message)\n"
+    guard let data = line.data(using: .utf8) else { return }
+    if let handle = FileHandle(forWritingAtPath: path) {
+        handle.seekToEndOfFile()
+        handle.write(data)
+        try? handle.close()
+    } else {
+        try? data.write(to: URL(fileURLWithPath: path))
+    }
+}
+
+enum SleepPromptKind {
+    case autoOff
+    case wake
+
+    var heading: String {
+        switch self {
+        case .autoOff: return t("阻止系统休眠已运行较长时间", "The sleep guard has been running for a while")
+        case .wake:    return t("系统已从睡眠中恢复", "The Mac has just woken from sleep")
+        }
+    }
+}
+
+/// 询问窗口：默认 10 秒倒计时，超时视为"继续保持"；
+/// "关闭阻止休眠"必须由用户主动确认才执行，避免无人值守时被误关。
+final class SleepPromptController: NSWindowController {
+    enum Result: String {
+        case keep
+        case disable
+    }
+
+    private let kind: SleepPromptKind
+    private let detail: String
+    private var remaining: Int
+    private let onFinish: (Result) -> Void
+    private var ticker: Timer?
+    private var finished = false
+    private var countdownLabel: NSTextField!
+
+    init(kind: SleepPromptKind, detail: String, countdown: Int = sleepPromptCountdown,
+         onFinish: @escaping (Result) -> Void) {
+        self.kind = kind
+        self.detail = detail
+        self.remaining = countdown
+        self.onFinish = onFinish
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 180),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        panel.title = appName
+        panel.level = .floating
+        panel.isMovableByWindowBackground = true
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        super.init(window: panel)
+        buildContent()
+        panel.center()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("SleepPromptController is created in code")
+    }
+
+    private func buildContent() {
+        guard let window else { return }
+        let heading = NSTextField(labelWithString: kind.heading)
+        heading.font = NSFont.boldSystemFont(ofSize: 13)
+
+        let body = NSTextField(wrappingLabelWithString: detail)
+        body.font = NSFont.systemFont(ofSize: 11)
+        body.textColor = .secondaryLabelColor
+
+        countdownLabel = NSTextField(labelWithString: "")
+        countdownLabel.font = NSFont.systemFont(ofSize: 11)
+        countdownLabel.textColor = .tertiaryLabelColor
+
+        let stopButton = NSButton(title: t("关闭阻止休眠", "Stop blocking sleep"),
+                                  target: self, action: #selector(stopTapped))
+        stopButton.bezelStyle = .rounded
+        stopButton.keyEquivalent = "\r"
+
+        let keepButton = NSButton(title: t("继续保持", "Keep it on"),
+                                  target: self, action: #selector(keepTapped))
+        keepButton.bezelStyle = .rounded
+        keepButton.keyEquivalent = "\u{1b}"
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let buttons = NSStackView(views: [spacer, keepButton, stopButton])
+        buttons.orientation = .horizontal
+        buttons.alignment = .centerY
+        buttons.spacing = 10
+
+        let column = NSStackView(views: [heading, body, countdownLabel, buttons])
+        column.orientation = .vertical
+        column.alignment = .leading
+        column.spacing = 10
+        column.translatesAutoresizingMaskIntoConstraints = false
+
+        let content = NSView()
+        content.addSubview(column)
+        NSLayoutConstraint.activate([
+            column.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
+            column.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            column.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            column.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -18),
+            body.widthAnchor.constraint(equalTo: column.widthAnchor),
+            buttons.widthAnchor.constraint(equalTo: column.widthAnchor)
+        ])
+        window.contentView = content
+        window.setContentSize(NSSize(width: 420, height: content.fittingSize.height))
+        window.center()
+        updateCountdownText()
+    }
+
+    func show() {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+        updateCountdownText()
+        let ticker = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.remaining -= 1
+            if self.remaining <= 0 {
+                self.finish(.keep)
+            } else {
+                self.updateCountdownText()
+            }
+        }
+        ticker.tolerance = 0.2
+        RunLoop.main.add(ticker, forMode: .common)
+        self.ticker = ticker
+
+        // 自动化测试：RM_PROMPT_AUTO=keep|disable 时自动作答
+        if let auto = ProcessInfo.processInfo.environment["RM_PROMPT_AUTO"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                self?.finish(auto == "disable" ? .disable : .keep)
+            }
+        }
+    }
+
+    private func updateCountdownText() {
+        countdownLabel.stringValue = t("\(remaining) 秒内不作选择，将继续阻止休眠",
+                                       "No choice within \(remaining) s keeps the guard on")
+    }
+
+    private func finish(_ result: Result) {
+        guard !finished else { return }
+        finished = true
+        ticker?.invalidate()
+        ticker = nil
+        window?.orderOut(nil)
+        window?.close()
+        rmDebugLog("prompt finished: \(result.rawValue)")
+        onFinish(result)
+    }
+
+    @objc private func stopTapped() { finish(.disable) }
+    @objc private func keepTapped() { finish(.keep) }
+}
+
+/// 定时询问与"醒来询问"的调度中心
+///
+/// 只运行在菜单栏进程里：命令行进程用完即退，无法承担弹窗。
+/// 触发时刻由 `caffeinate.started` 里的开始时刻加设置中的时长算出，
+/// 因此命令行 `sleep on` 启动的拦截同样受管。
+final class SleepWatchdog: NSObject {
+    static let shared = SleepWatchdog()
+
+    private var timer: Timer?
+    private var prompt: SleepPromptController?
+    private var activated = false
+    /// 每次重新调度就递增，回调里比对自己的代号，丢弃已过期的触发
+    private var generation = 0
+
+    func activate() {
+        guard !activated else { return }
+        activated = true
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(handleWake), name: NSWorkspace.didWakeNotification, object: nil)
+        DistributedNotificationCenter.default().addObserver(
+            forName: SleepGuard.stateChangedNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.schedule() }
+        schedule()
+
+        // 测试用：RM_WAKE_TEST_DELAY=秒数 时，延迟触发一次"从睡眠恢复"的处理流程
+        if let raw = ProcessInfo.processInfo.environment["RM_WAKE_TEST_DELAY"],
+           let delay = Double(raw), delay > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                rmDebugLog("simulated wake")
+                self?.handleWake()
+            }
+        }
+    }
+
+    func deactivate() {
+        timer?.invalidate()
+        timer = nil
+        prompt?.close()
+        prompt = nil
+    }
+
+    /// 重算下一次询问时刻；启动、状态变化、设置修改都会调用
+    func schedule() {
+        timer?.invalidate()
+        timer = nil
+        generation += 1
+        let generation = self.generation
+        guard SleepGuard.shared.isActive else {
+            rmDebugLog("schedule: guard idle")
+            return
+        }
+        guard UserDefaults.standard.bool(forKey: DefaultsKey.sleepAutoOffEnabled) else {
+            rmDebugLog("schedule: auto-off disabled")
+            return
+        }
+        let interval = autoOffInterval()
+        var started = SleepGuard.shared.startedAt
+        if started == nil {
+            SleepGuard.shared.restartClock()
+            started = Date()
+        }
+        let delay = (started ?? Date()).addingTimeInterval(interval).timeIntervalSinceNow
+        rmDebugLog("schedule: interval=\(Int(interval))s delay=\(String(format: "%.1f", delay))s")
+        if delay <= 0.5 {
+            DispatchQueue.main.async { [weak self] in self?.fireAutoOff(generation: generation) }
+            return
+        }
+        let pending = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            self?.fireAutoOff(generation: generation)
+        }
+        pending.tolerance = 1
+        RunLoop.main.add(pending, forMode: .common)
+        timer = pending
+    }
+
+    private func autoOffInterval() -> TimeInterval {
+        if let raw = ProcessInfo.processInfo.environment["RM_AUTO_OFF_SECONDS"],
+           let seconds = Double(raw), seconds > 0 {
+            return seconds
+        }
+        return TimeInterval(sleepAutoOffMinutes()) * 60
+    }
+
+    private func fireAutoOff(generation: Int) {
+        guard generation == self.generation else {
+            rmDebugLog("fireAutoOff: stale generation \(generation) ignored")
+            return
+        }
+        rmDebugLog("fireAutoOff: active=\(SleepGuard.shared.isActive) promptOpen=\(prompt != nil)")
+        guard SleepGuard.shared.isActive, prompt == nil else { return }
+        let minutes = sleepAutoOffMinutes()
+        let detail = t("阻止休眠已运行 \(minutes) 分钟。关闭后恢复系统原有的睡眠策略；不作选择则继续阻止休眠。",
+                       "The sleep guard has been running for \(minutes) minutes. Stopping it restores the normal sleep policy; doing nothing keeps it running.")
+        present(kind: .autoOff, detail: detail)
+    }
+
+    @objc private func handleWake() {
+        rmDebugLog("handleWake: active=\(SleepGuard.shared.isActive)")
+        schedule()
+        guard SleepGuard.shared.isActive, prompt == nil else { return }
+        guard UserDefaults.standard.bool(forKey: DefaultsKey.sleepWakePrompt) else { return }
+        let detail = t("系统已从睡眠中恢复，阻止休眠仍在运行。关闭后恢复系统原有的睡眠策略。",
+                       "The Mac has woken up and the sleep guard is still running. Stopping it restores the normal sleep policy.")
+        present(kind: .wake, detail: detail)
+    }
+
+    private func present(kind: SleepPromptKind, detail: String) {
+        rmDebugLog("present: \(kind == .wake ? "wake" : "autoOff")")
+        let controller = SleepPromptController(kind: kind, detail: detail) { [weak self] result in
+            self?.resolve(result, kind: kind)
+            DispatchQueue.main.async { self?.prompt = nil }
+        }
+        prompt = controller
+        controller.show()
+    }
+
+    private func resolve(_ result: SleepPromptController.Result, kind: SleepPromptKind) {
+        switch result {
+        case .disable:
+            disableGuard()
+        case .keep:
+            // 定时询问选择继续时重新计时，避免下一次立刻再问
+            if kind == .autoOff {
+                SleepGuard.shared.restartClock()
+                schedule()
+            }
+        }
+    }
+
+    private func disableGuard() {
+        generation += 1
+        UserDefaults.standard.set(false, forKey: DefaultsKey.preventSleep)
+        SleepGuard.shared.stop()
+        timer?.invalidate()
+        timer = nil
     }
 }
 
@@ -1041,6 +1393,8 @@ func helpersText() -> String {
       mirror on|off        镜像 / 扩展
       layout save|restore  保存或恢复整套屏幕排列
       sleep on|off|status  阻止系统休眠（长任务用）
+      sleep autooff <分钟|off>  到设定时长后弹窗询问是否继续，不设则不询问
+      sleep wake on|off    系统从睡眠恢复后是否询问关闭阻止休眠
       login on|off         开机自动运行（不带参数则查询）
       hotkey [组合键]      查看或设置热键，例如 hotkey ctrl+opt+cmd+r
       prefs                打开设置窗口
@@ -1071,6 +1425,8 @@ func helpersText() -> String {
       mirror on|off        Mirror or extend
       layout save|restore  Save or restore the whole arrangement
       sleep on|off|status  Prevent system sleep during long jobs
+      sleep autooff <min|off>  Ask after this long whether to keep blocking sleep
+      sleep wake on|off    Ask whether to stop blocking after the Mac wakes
       login on|off         Launch at login (no argument to query)
       hotkey [combo]       Show or set the shortcut, e.g. hotkey ctrl+opt+cmd+r
       prefs                Open the settings window
@@ -1337,18 +1693,65 @@ func runCLI(_ arguments: [String]) -> Int32 {
             defaults.set(true, forKey: DefaultsKey.preventSleep)
             SleepGuard.shared.start(tiedToSelf: false)
             print(t("已阻止系统休眠", "System sleep is now blocked"))
+            if defaults.bool(forKey: DefaultsKey.sleepAutoOffEnabled) {
+                print(t("将在 \(sleepAutoOffMinutes()) 分钟后询问是否继续（需要菜单栏程序在运行）",
+                        "Will ask after \(sleepAutoOffMinutes()) minutes (the menu bar app must be running)"))
+            }
             return 0
         case "off":
             defaults.set(false, forKey: DefaultsKey.preventSleep)
             SleepGuard.shared.stop()
             print(t("已恢复正常的睡眠策略", "Normal sleep behaviour restored"))
             return 0
+        case "autooff":
+            let value = rest.dropFirst().first
+            if value == nil || value == "status" {
+                print(t("定时询问：\(boolText(defaults.bool(forKey: DefaultsKey.sleepAutoOffEnabled)))（\(sleepAutoOffMinutes()) 分钟）",
+                        "Timed prompt: \(boolText(defaults.bool(forKey: DefaultsKey.sleepAutoOffEnabled))) (\(sleepAutoOffMinutes()) min)"))
+                return 0
+            }
+            if value == "off" || value == "0" {
+                defaults.set(false, forKey: DefaultsKey.sleepAutoOffEnabled)
+                print(t("已取消定时询问", "Timed prompt disabled"))
+                return 0
+            }
+            guard let text = value, let minutes = Int(text), minutes > 0 else {
+                return fail(t("用法：sleep autooff <分钟|off>", "Usage: sleep autooff <minutes|off>"))
+            }
+            let clamped = min(max(minutes, 1), 1440)
+            defaults.set(true, forKey: DefaultsKey.sleepAutoOffEnabled)
+            defaults.set(clamped, forKey: DefaultsKey.sleepAutoOffMinutes)
+            print(t("将在阻止休眠 \(clamped) 分钟后询问是否继续",
+                    "Will ask after \(clamped) minutes of blocked sleep"))
+            return 0
+        case "wake":
+            let value = rest.dropFirst().first
+            switch value {
+            case "on", "off":
+                let enabled = value == "on"
+                defaults.set(enabled, forKey: DefaultsKey.sleepWakePrompt)
+                print(enabled
+                      ? t("系统从睡眠恢复后会询问是否关闭阻止休眠", "Will ask after the Mac wakes from sleep")
+                      : t("系统从睡眠恢复后不再询问", "No prompt after the Mac wakes"))
+                return 0
+            case "status", nil:
+                print(t("醒来询问：\(boolText(defaults.bool(forKey: DefaultsKey.sleepWakePrompt)))",
+                        "Wake prompt: \(boolText(defaults.bool(forKey: DefaultsKey.sleepWakePrompt)))"))
+                return 0
+            default:
+                return fail(t("用法：sleep wake on|off", "Usage: sleep wake on|off"))
+            }
         case "status", .none:
-            print(t("防休眠：\(boolText(SleepGuard.shared.isActive))",
-                    "Sleep guard: \(boolText(SleepGuard.shared.isActive))"))
+            let autoOff = defaults.bool(forKey: DefaultsKey.sleepAutoOffEnabled)
+                ? t("开（\(sleepAutoOffMinutes()) 分钟）", "on (\(sleepAutoOffMinutes()) min)")
+                : boolText(false)
+            let wake = boolText(defaults.bool(forKey: DefaultsKey.sleepWakePrompt))
+            print(t("防休眠：\(boolText(SleepGuard.shared.isActive))　定时询问：\(autoOff)　醒来询问：\(wake)",
+                    "Sleep guard: \(boolText(SleepGuard.shared.isActive))  Timed prompt: \(autoOff)  Wake prompt: \(wake)"))
             return 0
         default:
-            return fail(t("用法：sleep on|off|status", "Usage: sleep on|off|status"))
+            return fail(t("用法：sleep on|off|autooff|wake|status",
+                          "Usage: sleep on|off|autooff|wake|status"))
         }
 
     case "login":
@@ -1441,6 +1844,9 @@ final class SettingsWindowController: NSWindowController {
     private var loginBox: NSButton!
     private var sleepBox: NSButton!
     private var displayAwakeBox: NSButton!
+    private var autoOffBox: NSButton!
+    private var autoOffField: NSTextField!
+    private var wakeBox: NSButton!
     private var statusLabel: NSTextField!
 
     convenience init() {
@@ -1562,6 +1968,33 @@ final class SettingsWindowController: NSWindowController {
         displayAwakeBox = NSButton(checkboxWithTitle: t("同时保持屏幕常亮", "Also keep the display awake"),
                                    target: self, action: #selector(displayAwakeChanged))
 
+        autoOffBox = NSButton(checkboxWithTitle: t("到达设定时长后询问", "Ask after a set duration"),
+                              target: self, action: #selector(autoOffChanged))
+        autoOffField = NSTextField(string: "\(sleepAutoOffMinutes())")
+        autoOffField.alignment = .right
+        autoOffField.widthAnchor.constraint(equalToConstant: 56).isActive = true
+        autoOffField.target = self
+        autoOffField.action = #selector(autoOffMinutesChanged)
+        let minutesLabel = label(t("分钟", "min"))
+
+        let autoOffRow = NSStackView(views: [autoOffBox, autoOffField, minutesLabel])
+        autoOffRow.orientation = .horizontal
+        autoOffRow.alignment = .firstBaseline
+        autoOffRow.spacing = 8
+
+        let autoOffHint = label(t("到点弹出询问窗口，10 秒内不作选择则继续阻止休眠",
+                                  "A prompt appears at that point; with no choice within 10 seconds the guard keeps running"),
+                                size: 11)
+        autoOffHint.textColor = .secondaryLabelColor
+
+        let autoOffColumn = NSStackView(views: [autoOffRow, autoOffHint])
+        autoOffColumn.orientation = .vertical
+        autoOffColumn.alignment = .leading
+        autoOffColumn.spacing = 3
+
+        wakeBox = NSButton(checkboxWithTitle: t("从睡眠恢复后询问是否关闭", "Ask after the Mac wakes from sleep"),
+                           target: self, action: #selector(wakePromptChanged))
+
         modePopup = NSPopUpButton(frame: .zero, pullsDown: false)
         modePopup.widthAnchor.constraint(equalToConstant: 210).isActive = true
 
@@ -1630,7 +2063,9 @@ final class SettingsWindowController: NSWindowController {
             section(t("启动与电源", "Startup & power"), rows: [
                 loginBox,
                 sleepBox,
-                displayAwakeBox
+                displayAwakeBox,
+                autoOffColumn,
+                wakeBox
             ]),
             section(t("显示器", "Displays"), rows: [
                 row(t("分辨率", "Resolution"), modeStack),
@@ -1690,6 +2125,10 @@ final class SettingsWindowController: NSWindowController {
         sleepBox.state = UserDefaults.standard.bool(forKey: DefaultsKey.preventSleep) ? .on : .off
         displayAwakeBox.state = UserDefaults.standard.bool(forKey: DefaultsKey.keepDisplayAwake) ? .on : .off
         displayAwakeBox.isEnabled = sleepBox.state == .on
+        autoOffBox.state = UserDefaults.standard.bool(forKey: DefaultsKey.sleepAutoOffEnabled) ? .on : .off
+        autoOffField.stringValue = "\(sleepAutoOffMinutes())"
+        autoOffField.isEnabled = autoOffBox.state == .on
+        wakeBox.state = UserDefaults.standard.bool(forKey: DefaultsKey.sleepWakePrompt) ? .on : .off
 
         reloadModes()
     }
@@ -1766,9 +2205,46 @@ final class SettingsWindowController: NSWindowController {
         let enabled = sleepBox.state == .on
         UserDefaults.standard.set(enabled, forKey: DefaultsKey.preventSleep)
         SleepGuard.shared.syncWithSettings()
+        SleepWatchdog.shared.schedule()
         displayAwakeBox.isEnabled = enabled
         flashStatus(enabled ? t("防休眠已开启", "Sleep guard on") : t("防休眠已关闭", "Sleep guard off"))
         onChange?()
+    }
+
+    @objc private func autoOffChanged() {
+        let enabled = autoOffBox.state == .on
+        UserDefaults.standard.set(enabled, forKey: DefaultsKey.sleepAutoOffEnabled)
+        autoOffField.isEnabled = enabled
+        if enabled { commitAutoOffMinutes() }
+        SleepWatchdog.shared.schedule()
+        flashStatus(enabled
+                    ? t("将在 \(sleepAutoOffMinutes()) 分钟后询问是否继续",
+                        "Will ask whether to keep the guard on after \(sleepAutoOffMinutes()) minutes")
+                    : t("已取消定时询问", "Timed prompt disabled"))
+        onChange?()
+    }
+
+    @objc private func autoOffMinutesChanged() {
+        commitAutoOffMinutes()
+        SleepWatchdog.shared.schedule()
+        flashStatus(t("询问间隔：\(sleepAutoOffMinutes()) 分钟",
+                      "Asking every \(sleepAutoOffMinutes()) minutes"))
+    }
+
+    private func commitAutoOffMinutes() {
+        let raw = autoOffField.stringValue.trimmingCharacters(in: .whitespaces)
+        let value = min(max(Int(raw) ?? defaultAutoOffMinutes, 1), 1440)
+        UserDefaults.standard.set(value, forKey: DefaultsKey.sleepAutoOffMinutes)
+        if autoOffField.stringValue != "\(value)" {
+            autoOffField.stringValue = "\(value)"
+        }
+    }
+
+    @objc private func wakePromptChanged() {
+        UserDefaults.standard.set(wakeBox.state == .on, forKey: DefaultsKey.sleepWakePrompt)
+        flashStatus(wakeBox.state == .on
+                    ? t("从睡眠恢复后会询问是否关闭", "Will ask after the Mac wakes")
+                    : t("从睡眠恢复后不再询问", "No prompt after wake"))
     }
 
     @objc private func displayAwakeChanged() {
@@ -1888,6 +2364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         installHotKey()
         refreshIcon()
         SleepGuard.shared.syncWithSettings()
+        SleepWatchdog.shared.activate()
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
@@ -1910,6 +2387,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        SleepWatchdog.shared.deactivate()
         SleepGuard.shared.stop()
     }
 
@@ -2280,6 +2758,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lines.append("hotkey: \(hotKeyStatus == 0 ? "registered \(HotKeySetting.current.displayName)" : "failed(\(hotKeyStatus))")")
         lines.append("angles: \(rotationAngles().map { "\($0)" }.joined(separator: "/"))")
         lines.append("sleepGuard: \(SleepGuard.shared.isActive ? "active" : "idle")")
+        let autoOff = UserDefaults.standard.bool(forKey: DefaultsKey.sleepAutoOffEnabled)
+            ? "\(sleepAutoOffMinutes())min" : "off"
+        let wakePrompt = UserDefaults.standard.bool(forKey: DefaultsKey.sleepWakePrompt) ? "on" : "off"
+        lines.append("sleepPrompt: autoOff=\(autoOff) wake=\(wakePrompt)")
         lines.append("loginItem: \(LoginItem.isEnabled ? "enabled" : "disabled")")
         if let menu = statusItem?.menu {
             menuNeedsUpdate(menu)
@@ -2322,6 +2804,7 @@ if let index = userArguments.firstIndex(of: "--lang"), index + 1 < userArguments
 let knownCommands: Set<String> = [
     "toggle", "next", "set", "angles", "status", "list", "json", "login",
     "mode", "main", "mirror", "layout", "sleep", "hotkey", "prefs", "render-ui", "menu-dump", "render-icon",
+    "render-prompt", "prompt-test",
     "version", "--version", "-v", "help", "-h", "--help", "selftest"
 ]
 
@@ -2360,6 +2843,56 @@ if let first = userArguments.first, first == "render-ui" {
     try? data.write(to: URL(fileURLWithPath: path))
     print("rendered \(Int(view.bounds.width))x\(Int(view.bounds.height)) -> \(path)")
     exit(0)
+}
+
+// 开发/文档用：把询问窗口离屏渲染成 PNG（--kind wake 渲染醒来询问）
+if let first = userArguments.first, first == "render-prompt" {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let path = userArguments.count > 1 && !userArguments[1].hasPrefix("--")
+        ? userArguments[1] : "/tmp/rotatemate-prompt.png"
+    var kind = SleepPromptKind.autoOff
+    if let idx = userArguments.firstIndex(of: "--kind"), idx + 1 < userArguments.count,
+       userArguments[idx + 1] == "wake" {
+        kind = .wake
+    }
+    let detail = kind == .autoOff
+        ? t("阻止休眠已运行 \(defaultAutoOffMinutes) 分钟。关闭后恢复系统原有的睡眠策略；不作选择则继续阻止休眠。",
+            "The sleep guard has been running for \(defaultAutoOffMinutes) minutes. Stopping it restores the normal sleep policy; doing nothing keeps it running.")
+        : t("系统已从睡眠中恢复，阻止休眠仍在运行。关闭后恢复系统原有的睡眠策略。",
+            "The Mac has woken up and the sleep guard is still running. Stopping it restores the normal sleep policy.")
+    let controller = SleepPromptController(kind: kind, detail: detail) { _ in }
+    guard let window = controller.window, let view = window.contentView else {
+        FileHandle.standardError.write("cannot build prompt window\n".data(using: .utf8)!)
+        exit(1)
+    }
+    window.layoutIfNeeded()
+    view.layoutSubtreeIfNeeded()
+    guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(2) }
+    view.cacheDisplay(in: view.bounds, to: rep)
+    guard let data = rep.representation(using: .png, properties: [:]) else { exit(3) }
+    try? data.write(to: URL(fileURLWithPath: path))
+    print("rendered \(Int(view.bounds.width))x\(Int(view.bounds.height)) -> \(path)")
+    exit(0)
+}
+
+// 开发用：真实弹出询问窗口并自动作答，验证倒计时与回调
+//   prompt-test autooff|wake [--answer keep|disable]
+if let first = userArguments.first, first == "prompt-test" {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let kind: SleepPromptKind = (userArguments.count > 1 && userArguments[1] == "wake") ? .wake : .autoOff
+    if let idx = userArguments.firstIndex(of: "--answer"), idx + 1 < userArguments.count {
+        setenv("RM_PROMPT_AUTO", userArguments[idx + 1], 1)
+    }
+    let controller = SleepPromptController(kind: kind, detail: t("测试用提示", "Test prompt")) { result in
+        print("prompt result: \(result.rawValue)")
+        exit(0)
+    }
+    controller.show()
+    RunLoop.main.run(until: Date().addingTimeInterval(30))
+    print("prompt result: timeout(no answer)")
+    exit(1)
 }
 
 // 开发用：把状态栏菜单原样构建出来，可选地"点"其中一项，用来复现菜单路径的行为

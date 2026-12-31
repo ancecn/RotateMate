@@ -42,7 +42,7 @@ RotateMate 将上述操作集中到菜单栏、全局热键与命令行三种入
 - **镜像 / 扩展**：切换外接显示器与主显示器的镜像关系
 - **位置保持**：切换分辨率后，显示器保持相对主显示器的原有位置
 - **布局预设**：保存并恢复多显示器的旋转角度与排列位置
-- **阻止休眠**：抑制系统睡眠，可选同时保持屏幕常亮；启用期间菜单栏图标显示咖啡杯角标
+- **阻止休眠**：抑制系统睡眠，可选同时保持屏幕常亮；支持到达设定时长后询问是否继续、系统从睡眠恢复后询问是否关闭；启用期间菜单栏图标显示咖啡杯角标
 - **无第三方依赖**：仅使用 Swift 与系统框架实现，无额外运行时组件
 - **中英双语界面**：跟随系统语言
 - **脚本支持**：各项功能均提供命令行入口，状态查询支持 JSON 输出
@@ -75,7 +75,7 @@ RotateMate 将上述操作集中到菜单栏、全局热键与命令行三种入
 
 **下载发布包**
 
-从 [Releases](../../releases) 下载 `RotateMate-1.2.0.zip`，解压后将 `RotateMate.app` 移入 `/Applications`。
+从 [Releases](../../releases) 下载 `RotateMate-1.3.0.zip`，解压后将 `RotateMate.app` 移入 `/Applications`。
 应用采用 ad-hoc 签名且未经公证，首次启动需通过右键菜单选择"打开"。
 
 **从源码构建**
@@ -110,7 +110,7 @@ cd RotateMate
 布局                      ▸
 ────────────────────────
 设置…                       ⌘,
-关于 RotateMate 1.2.0
+关于 RotateMate 1.3.0
 退出                        ⌘Q
 ```
 
@@ -119,7 +119,7 @@ cd RotateMate
 设置窗口分为三组：
 
 - **旋转**：选择目标显示器、勾选参与轮转的角度、录制全局热键（单击按钮后按下新的组合键，Esc 取消）
-- **启动与电源**：登录时自动启动、阻止系统自动睡眠、同时保持屏幕常亮
+- **启动与电源**：登录时自动启动、阻止系统自动睡眠、同时保持屏幕常亮、定时询问、醒来询问
 - **显示器**：分辨率、主显示器、镜像、布局预设
 
 关于轮转角度：热键仅在已勾选的角度之间循环。仅勾选 0° 与 90° 时，切换范围限于横向与竖向，不会进入倒置状态。
@@ -128,6 +128,22 @@ cd RotateMate
 角标以 `caffeinate` 进程是否实际运行为准。命令行 `sleep on/off` 与菜单栏进程通过分布式通知同步，图标实时更新。
 
 <p align="center"><img src="assets/icon-states-zh.png" width="420" alt="阻止休眠角标的两种状态"></p>
+
+### 定时询问与醒来询问
+
+阻止休眠长时间运行时，用户容易遗忘，继而在只需要电池续航的场合继续耗电。设置窗口提供两种提醒：
+
+- **定时询问**：启用后可指定时长（1–1440 分钟，默认 120 分钟）。到达时长时弹出询问窗口，显示 10 秒倒计时；
+  期间不作选择则继续阻止休眠，并从此刻重新计时；选择"关闭阻止休眠"才恢复系统原有的睡眠策略。
+  未启用时不产生任何询问。
+- **醒来询问**：启用后，系统从睡眠中恢复且阻止休眠仍在运行时弹出询问窗口，选项与倒计时规则同上。
+  合上机盖再打开，以及由其他原因进入的睡眠-恢复循环，都会触发。
+
+<p align="center"><img src="assets/prompt-zh.png" width="420" alt="定时询问窗口"></p>
+
+询问窗口以"关闭阻止休眠"为默认按钮（Enter），"继续保持"对应 Esc；倒计时结束按"继续保持"处理。
+两种提醒都依赖菜单栏程序运行：命令行进程用完即退，无法承载界面。命令行 `sleep on` 启动的阻止休眠同样受管，
+其开始时刻记录在 `~/Library/Application Support/RotateMate/caffeinate.started`。
 
 ### 命令行
 
@@ -146,6 +162,9 @@ RotateMate layout save            # 保存当前布局（恢复使用 layout res
 RotateMate hotkey ctrl+opt+cmd+r  # 设置全局热键
 RotateMate sleep on               # 阻止系统休眠
 RotateMate sleep off              # 恢复系统休眠策略
+RotateMate sleep autooff 120      # 阻止休眠 120 分钟后询问是否继续
+RotateMate sleep autooff off      # 取消定时询问
+RotateMate sleep wake on          # 系统从睡眠恢复后询问是否关闭
 RotateMate login on               # 启用开机自动运行
 RotateMate prefs                  # 打开设置窗口
 ```
@@ -210,6 +229,7 @@ AppleScript 界面脚本方案需要辅助功能权限，单次操作耗时数�
 4. **超出面板物理像素的缩放模式可能被系统拒绝**：例如 4K 面板上的 3360×1890 需要 6720 像素宽的缓冲区，部分接口带宽不足以承载；此时程序明确报错并保持原模式。
 5. **未经公证**：ad-hoc 签名，首次启动需通过右键菜单选择"打开"。
 6. **热插拔**：显示器重新连接后 ID 可能变化，布局预设退化为按名称匹配；两者均变化时，需在菜单中重新选择目标显示器。
+7. **定时询问与醒来询问依赖菜单栏程序**：仅在命令行执行 `sleep on` 且菜单栏程序未运行时，不会出现询问窗口。
 
 ## 开发指南
 
@@ -234,7 +254,13 @@ RotateMate.app/Contents/MacOS/RotateMate selftest          # 检查状态栏、�
 RotateMate.app/Contents/MacOS/RotateMate render-ui ui.png  # 将设置窗口离屏渲染为图片
 RotateMate.app/Contents/MacOS/RotateMate menu-dump --click 8  # 模拟点击分辨率子菜单第 9 项
 RotateMate.app/Contents/MacOS/RotateMate render-icon icon.png  # 渲染菜单栏图标两种状态（浅色/深色背景）
+RotateMate.app/Contents/MacOS/RotateMate render-prompt prompt.png  # 将询问窗口离屏渲染为图片
+RotateMate.app/Contents/MacOS/RotateMate prompt-test autooff --answer disable  # 弹窗并自动作答，验证倒计时与回调
 ```
+
+以下环境变量用于验证与截图，正常使用无需设置：`RM_AUTO_OFF_SECONDS`（以秒覆盖定时询问间隔）、
+`RM_PROMPT_AUTO=keep|disable`（询问窗口自动作答）、`RM_WAKE_TEST_DELAY`（模拟一次睡眠恢复）、
+`RM_DEBUG_LOG`（将调度过程写入指定文件）、`RM_DEMO_DISPLAY_NAME`（渲染截图时替换外接显示器名称）。
 
 ## 关于 AI 编程
 

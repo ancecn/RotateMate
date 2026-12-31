@@ -45,7 +45,7 @@ with **⌃⌥⌘R** as the default hotkey.
 - **Mirror / extend** — toggles the mirroring relationship between the external display and the main display
 - **Position preservation** — a resolution change keeps the display in its existing position relative to the main display
 - **Layout presets** — save and restore the rotation and arrangement of multiple displays
-- **Sleep prevention** — inhibits system sleep, optionally keeping the display awake; a coffee-cup badge is shown on the menu bar icon while active
+- **Sleep prevention** — inhibits system sleep, optionally keeping the display awake; offers an optional timed prompt and a prompt after wake; a coffee-cup badge is shown on the menu bar icon while active
 - **No third-party dependencies** — implemented in Swift against system frameworks only, with no additional runtime components
 - **Bilingual interface** — follows the system language (Chinese / English)
 - **Scripting support** — every feature has a command-line entry point; status queries support JSON output
@@ -79,7 +79,7 @@ a performance guarantee for other hardware combinations.
 
 **Download a release**
 
-Download `RotateMate-1.2.0.zip` from [Releases](../../releases), extract it, and move `RotateMate.app` into
+Download `RotateMate-1.3.0.zip` from [Releases](../../releases), extract it, and move `RotateMate.app` into
 `/Applications`. The application is ad-hoc signed and not notarized; on first launch, use the right-click
 menu and select **Open**.
 
@@ -115,7 +115,7 @@ Resolution                ▸
 Layout                    ▸
 ────────────────────────
 Settings…                   ⌘,
-About RotateMate 1.2.0
+About RotateMate 1.3.0
 Quit                        ⌘Q
 ```
 
@@ -124,7 +124,7 @@ Quit                        ⌘Q
 The settings window contains three groups:
 
 - **Rotation** — target display selection, cycle angle checkboxes, and global hotkey recording (click the button, press the new key combination; Esc cancels)
-- **Startup & power** — launch at login, prevent system sleep, keep the display awake
+- **Startup & power** — launch at login, prevent system sleep, keep the display awake, timed prompt, wake prompt
 - **Displays** — resolution, main display, mirroring, layout presets
 
 Regarding cycle angles: the hotkey cycles only through the checked angles. With only 0° and 90° checked,
@@ -136,6 +136,25 @@ whether the `caffeinate` process is actually running. Command-line `sleep on/off
 synchronize through a distributed notification, so the icon updates in real time.
 
 <p align="center"><img src="assets/icon-states.png" width="420" alt="Sleep prevention badge, both states"></p>
+
+### Timed and wake prompts
+
+A sleep guard left running for hours is easy to forget, and it keeps consuming power in situations where
+battery life is the priority. Two optional reminders are available:
+
+- **Timed prompt** — when enabled, a duration can be set (1–1440 minutes, default 120). When it elapses, a prompt
+  appears with a 10-second countdown; with no choice in that window the guard keeps running and the clock restarts.
+  Choosing "Stop blocking sleep" restores the system sleep policy. When the option is disabled, no prompt appears.
+- **Wake prompt** — when enabled, a prompt appears after the Mac wakes from sleep while the guard is still running,
+  with the same options and countdown. Closing and reopening the lid, or any other sleep/wake cycle, triggers it.
+
+<p align="center"><img src="assets/prompt.png" width="420" alt="Timed prompt window"></p>
+
+In the prompt, "Stop blocking sleep" is the default button (Enter) and "Keep it on" maps to Esc; when the countdown
+expires the prompt is treated as "keep it on". Both reminders require the menu bar app to be running, since a
+command-line process exits immediately and cannot host a window. A guard started with `RotateMate sleep on` is
+covered as well: its start time is recorded in
+`~/Library/Application Support/RotateMate/caffeinate.started`.
 
 ### Command line
 
@@ -230,6 +249,7 @@ and is prone to breaking when the System Settings interface is redesigned.
 4. **Scaled modes exceeding the panel's physical pixel count may be rejected by the system.** For example, 3360×1890 on a 4K panel requires a 6720-pixel-wide buffer, which some link bandwidths cannot carry; the application then reports an explicit error and keeps the previous mode.
 5. **Not notarized.** Builds are ad-hoc signed; the first launch requires right-click → Open.
 6. **Hotplug.** A reconnected display may receive a new ID; layout presets fall back to name matching. If both change, reselect the target display in the menu.
+7. **The timed and wake prompts require the menu bar app.** With only `sleep on` from the command line and no menu bar process running, no prompt appears.
 
 ## Development
 
@@ -254,7 +274,14 @@ RotateMate.app/Contents/MacOS/RotateMate selftest          # check status item, 
 RotateMate.app/Contents/MacOS/RotateMate render-ui ui.png  # render the settings window offscreen
 RotateMate.app/Contents/MacOS/RotateMate menu-dump --click 8  # simulate clicking resolution submenu item 9
 RotateMate.app/Contents/MacOS/RotateMate render-icon icon.png  # render both menu bar icon states (light/dark background)
+RotateMate.app/Contents/MacOS/RotateMate render-prompt prompt.png  # render the prompt window offscreen
+RotateMate.app/Contents/MacOS/RotateMate prompt-test autooff --answer disable  # show the prompt, answer it automatically
 ```
+
+The following environment variables exist for verification and screenshots; normal use does not require them:
+`RM_AUTO_OFF_SECONDS` (override the timed prompt interval in seconds), `RM_PROMPT_AUTO=keep|disable` (answer the
+prompt automatically), `RM_WAKE_TEST_DELAY` (simulate one wake-from-sleep cycle), `RM_DEBUG_LOG` (write the
+scheduling trace to a file), `RM_DEMO_DISPLAY_NAME` (replace the external display name when rendering screenshots).
 
 ## AI-assisted development
 
